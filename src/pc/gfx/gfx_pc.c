@@ -18,6 +18,8 @@
 #include "../configfile.h"
 #include "../bench.h"
 
+extern Gfx dl_ia_text_begin[];
+
 #ifdef TARGET_GX
 // gfx_gx.c: converts N64 texture data straight into a native GX format (false = not handled)
 bool gfx_gx_upload_texture_n64(uint8_t fmt, uint8_t siz, const uint8_t *addr, uint32_t size_bytes,
@@ -2153,7 +2155,13 @@ static void gfx_run_dl(Gfx* cmd) {
             case G_DL:
                 if (C0(16, 1) == 0) {
                     // Push return address
-                    gfx_run_dl((Gfx *)seg_addr(cmd->words.w1));
+                    Gfx *sub_dl = (Gfx *)seg_addr(cmd->words.w1);
+                    gfx_run_dl(sub_dl);
+                    if (configSmoothHud && sub_dl == dl_ia_text_begin) {
+                        // The menu/dialog font is drawn as textured triangles with G_TF_POINT set by
+                        // dl_ia_text_begin; override to bilinear (dl_ia_text_end restores it)
+                        rdp.other_mode_h = (rdp.other_mode_h & ~(3U << G_MDSFT_TEXTFILT)) | G_TF_BILERP;
+                    }
                 } else {
                     cmd = (Gfx *)seg_addr(cmd->words.w1);
                     --cmd; // increase after break
