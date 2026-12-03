@@ -281,6 +281,9 @@ static unsigned long get_time(void) {
     return (unsigned long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
 
+// Set while drawing a texture rectangle (HUD icons, text font) with the "smooth HUD" option on
+static bool s_smooth_rect = false;
+
 static void gfx_flush(void) {
 #ifdef TARGET_GX
     if (tnl_buf_n > 0) {
@@ -1361,12 +1364,20 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
                 linear_filter = false;
             }
 #endif
-            if (linear_filter != rendering_state.textures[i]->linear_filter || rdp.texture_tile.cms != rendering_state.textures[i]->cms || rdp.texture_tile.cmt != rendering_state.textures[i]->cmt) {
+            uint8_t eff_cms = rdp.texture_tile.cms;
+            uint8_t eff_cmt = rdp.texture_tile.cmt;
+            if (s_smooth_rect) {
+                // Bilinear taps at the edge of a wrapping texture pull in texels from the opposite
+                // edge (fringes around glyphs/icons); clamp instead.
+                eff_cms = G_TX_CLAMP;
+                eff_cmt = G_TX_CLAMP;
+            }
+            if (linear_filter != rendering_state.textures[i]->linear_filter || eff_cms != rendering_state.textures[i]->cms || eff_cmt != rendering_state.textures[i]->cmt) {
                 gfx_flush();
-                gfx_rapi->set_sampler_parameters(i, linear_filter, rdp.texture_tile.cms, rdp.texture_tile.cmt);
+                gfx_rapi->set_sampler_parameters(i, linear_filter, eff_cms, eff_cmt);
                 rendering_state.textures[i]->linear_filter = linear_filter;
-                rendering_state.textures[i]->cms = rdp.texture_tile.cms;
-                rendering_state.textures[i]->cmt = rdp.texture_tile.cmt;
+                rendering_state.textures[i]->cms = eff_cms;
+                rendering_state.textures[i]->cmt = eff_cmt;
             }
         }
     }
@@ -1907,9 +1918,6 @@ static void gfx_dp_set_fill_color(uint32_t packed_color) {
     rdp.fill_color.b = SCALE_5_8(b);
     rdp.fill_color.a = a * 255;
 }
-
-// Set while drawing a texture rectangle (HUD icons, text font) with the "smooth HUD" option on
-static bool s_smooth_rect = false;
 
 static void gfx_draw_rectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry) {
     uint32_t saved_other_mode_h = rdp.other_mode_h;
